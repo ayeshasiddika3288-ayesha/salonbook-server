@@ -5,8 +5,11 @@ import { verifyToken } from "../middlewares/auth.middleware.js";
 
 const router = express.Router();
 
-// Any authenticated user can upload an image
-// (admins for services, customers/admins for profile avatars).
+// Public upload endpoint for new user registration.
+// Image type and size are validated in the controller.
+router.post("/register", uploadImage);
+
+// Authenticated upload endpoint for existing users.
 router.post("/", verifyToken, uploadImage);
 
 export default router;

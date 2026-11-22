@@ -1,4 +1,5 @@
 const IMGBB_UPLOAD_URL = "https://api.imgbb.com/1/upload";
+
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const ALLOWED_MIME_TYPES = [
@@ -49,7 +50,6 @@ const parseImagePayload = (rawImage) => {
   return { base64, buffer };
 };
 
-// Upload an image to ImgBB (Authenticated users)
 export const uploadImage = async (req, res) => {
   try {
     const { error, base64 } = parseImagePayload(req.body?.image);
@@ -71,6 +71,7 @@ export const uploadImage = async (req, res) => {
     }
 
     const form = new URLSearchParams();
+
     form.set("key", apiKey);
     form.set("image", base64);
 

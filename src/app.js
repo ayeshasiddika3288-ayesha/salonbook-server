@@ -61,7 +61,7 @@ app.post(
 );
 
 // Parse JSON requests for the other routes
-app.use(express.json());
+app.use(express.json({ limit: "8mb" }));
 
 app.use("/api/services", serviceRoutes);
 app.use("/api/appointments", appointmentRoutes);
