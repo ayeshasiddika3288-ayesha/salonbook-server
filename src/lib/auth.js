@@ -1,12 +1,15 @@
 
 import "dotenv/config";
 
+// Server-only Better Auth handler. The browser uses its own auth helper
+// through the Next.js rewrite; nothing from the client repo is imported here.
+
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
-import { getAllowedOrigins } from "./origins.js";
+import { getAllowedOrigins, getAuthBaseURL } from "./origins.js";
 
 if (!process.env.MONGODB_URI) {
   throw new Error("MONGODB_URI is missing.");
@@ -35,6 +38,7 @@ export const connectAuthDB = async () => {
 };
 
 const trustedOrigins = getAllowedOrigins();
+const authBaseURL = getAuthBaseURL();
 
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -52,17 +56,19 @@ export const auth = betterAuth({
     client: mongoClient,
   }),
 
-  baseURL: process.env.BETTER_AUTH_URL,
+  baseURL: authBaseURL || undefined,
 
   trustedOrigins,
 
-  // The Vercel client and the Vercel API live on different sub-domains, so the
-  // session cookie is a third-party cookie and must be SameSite=None; Secure.
+  // Auth requests are proxied through the client domain, so the session cookie
+  // is first-party and can stay SameSite=Lax (Secure on HTTPS deployments).
   advanced: {
     useSecureCookies: isProduction,
-    defaultCookieAttributes: isProduction
-      ? { sameSite: "none", secure: true, httpOnly: true }
-      : { sameSite: "lax", secure: false, httpOnly: true },
+    defaultCookieAttributes: {
+      sameSite: "lax",
+      secure: isProduction,
+      httpOnly: true,
+    },
   },
 
   emailAndPassword: {
@@ -91,6 +97,36 @@ export const auth = betterAuth({
         required: false,
         defaultValue: "",
         input: true,
+      },
+    },
+  },
+
+  // This runs for every session source (email/password and Google), so a
+  // blocked user can never receive a Better Auth session at all.
+  databaseHooks: {
+    session: {
+      create: {
+        before: async (session, ctx) => {
+          const internalAdapter = ctx?.context?.internalAdapter;
+
+          const user = internalAdapter?.findUserById
+            ? await internalAdapter.findUserById(session.userId)
+            : await authDatabase.collection("user").findOne(
+                {
+                  _id: ObjectId.isValid(session.userId)
+                    ? new ObjectId(session.userId)
+                    : session.userId,
+                },
+                { projection: { isBlocked: 1 } }
+              );
+
+          if (user?.isBlocked) {
+            throw new APIError("FORBIDDEN", {
+              message: "Your account has been blocked. Please contact support.",
+              code: "USER_BLOCKED",
+            });
+          }
+        },
       },
     },
   },

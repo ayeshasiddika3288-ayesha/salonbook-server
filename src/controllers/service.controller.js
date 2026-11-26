@@ -77,6 +77,13 @@ export const createService = async (req, res) => {
       status,
     } = req.body;
 
+    if (!(Number(price) > 0)) {
+      return res.status(400).json({
+        success: false,
+        message: "Price must be a positive number.",
+      });
+    }
+
     const service = await Service.create({
       serviceName,
       category,
@@ -123,6 +130,13 @@ export const updateService = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "No valid fields provided for update.",
+      });
+    }
+
+    if (updates.price !== undefined && !(Number(updates.price) > 0)) {
+      return res.status(400).json({
+        success: false,
+        message: "Price must be a positive number.",
       });
     }
 

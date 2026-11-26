@@ -113,9 +113,8 @@ Admin credentials for evaluation are provided in the assignment submission.
 | Variable | Purpose |
 | --- | --- |
 | `PORT` | API port (default `5000`) |
-| `CLIENT_URL` | Allowed client origin(s), comma-separated |
+| `CLIENT_URL` | Client origin(s), comma-separated; first value is the Better Auth base URL |
 | `MONGODB_URI` | MongoDB connection string |
-| `BETTER_AUTH_URL` | Public base URL of this API |
 | `BETTER_AUTH_SECRET` | Better Auth signing secret |
 | `STRIPE_SECRET_KEY` | Stripe secret key |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret |
@@ -197,15 +196,14 @@ Any Node host (Render, Railway, Fly.io) also works with `npm start`.
 
 Then configure the environment variables:
 
-- `CLIENT_URL` → the deployed client URL (comma-separate preview/alternate domains; whitespace and trailing slashes are trimmed)
-- `BETTER_AUTH_URL` → the public URL of this API (must match exactly, including `https://`)
+- `CLIENT_URL` → the deployed client URL (comma-separate preview/alternate domains; whitespace and trailing slashes are trimmed). The first origin is also the Better Auth base URL used for OAuth callbacks and JWT issuer/audience.
 - `MONGODB_URI`, `BETTER_AUTH_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `IMGBB_API_KEY`
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` only if Google sign-in is required
 
 Finally:
 
 - Register the production Stripe webhook for `https://<server-domain>/api/payments/webhook`.
-- Add `https://<server-domain>/api/auth/callback/google` to the Google OAuth authorized redirect URIs.
+- Add `https://<client-domain>/api/auth/callback/google` to the Google OAuth authorized redirect URIs. The client proxies `/api/auth/*` to this API, so the callback stays on the client domain.
 - Keep `.env` in the host dashboard — it is git-ignored and must never be committed.
 
-> Because the client and API are on different `vercel.app` sub-domains, the session cookie is cross-site: it is issued as `__Secure-better-auth.session_token; SameSite=None; Secure`. Chrome, Edge and Firefox accept it; Safari's third-party cookie blocking can prevent sign-in on the live demo.
+> Auth is reached through the client domain, so the session cookie is first-party (`SameSite=Lax; Secure`). Safari no longer blocks it as a third-party cookie.

@@ -50,6 +50,29 @@ app.use(async (req, res, next) => {
   }
 });
 
+// A blocked user must not keep using Better Auth session endpoints even if an
+// old session cookie is still present. Sign-out stays available so the client
+// can clear the cookie cleanly.
+app.use("/api/auth", async (req, res, next) => {
+  if (req.path === "/sign-out") return next();
+
+  try {
+    const session = await auth.api.getSession({ headers: req.headers });
+
+    if (session?.user?.isBlocked) {
+      return res.status(403).json({
+        success: false,
+        code: "USER_BLOCKED",
+        message: "Your account has been blocked. Please contact support.",
+      });
+    }
+  } catch {
+    // Invalid cookies are handled by Better Auth itself.
+  }
+
+  next();
+});
+
 // Better Auth route
 app.all("/api/auth/*splat", toNodeHandler(auth));
 

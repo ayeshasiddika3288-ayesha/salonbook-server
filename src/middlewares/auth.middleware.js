@@ -1,48 +1,10 @@
-
-import { createRemoteJWKSet, jwtVerify } from "jose";
 import User from "../models/user.model.js";
+import { auth } from "../lib/auth.js";
 
-const configuredBaseURL = (process.env.BETTER_AUTH_URL || "").replace(/\/+$/, "");
-
-const jwksSets = new Map();
-
-const getRequestOrigin = (req) => {
-  const forwardedProto = req.headers["x-forwarded-proto"];
-  const protocol =
-    (typeof forwardedProto === "string" && forwardedProto.split(",")[0].trim()) ||
-    req.protocol ||
-    "https";
-  const host = req.get("host");
-
-  if (!host) return configuredBaseURL;
-
-  return `${protocol}://${host}`;
-};
-
-// Better Auth signs the JWT with the configured BETTER_AUTH_URL as iss/aud.
-// The same server always exposes the matching JWKS, so we fetch keys from the
-// origin that served this request (works locally and on serverless hosts).
-const getJWKS = (req) => {
-  const origin = getRequestOrigin(req);
-
-  if (!origin) {
-    throw new Error("Unable to resolve the API origin for JWKS verification.");
-  }
-
-  if (!jwksSets.has(origin)) {
-    jwksSets.set(
-      origin,
-      createRemoteJWKSet(new URL(`${origin}/api/auth/jwks`))
-    );
-  }
-
-  return jwksSets.get(origin);
-};
-
-const getAllowedIssuers = (req) =>
-  [configuredBaseURL, getRequestOrigin(req)].filter(Boolean);
-
-// Verify JWT token
+// Verify tokens with Better Auth's own server-only endpoint. It reads the
+// current JWKS from our database and enforces the configured client origin as
+// the JWT issuer/audience. Nothing here trusts the request Host or forwarded
+// headers, which would otherwise allow token forgery and SSRF.
 export const verifyToken = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
@@ -55,21 +17,18 @@ export const verifyToken = async (req, res, next) => {
     }
 
     const token = authHeader.split(" ")[1];
+    const result = await auth.api.verifyJWT({ body: { token } });
+    const payload = result?.payload;
 
-    const { payload } = await jwtVerify(token, getJWKS(req), {
-      issuer: getAllowedIssuers(req),
-      audience: getAllowedIssuers(req),
-    });
-
-    if (!payload.sub) {
+    if (!payload?.sub) {
       return res.status(401).json({
         success: false,
-        message: "Invalid token payload.",
+        message: "Invalid or expired token.",
       });
     }
 
-    // Always read role and blocked status from the database so that
-    // blocking a user takes effect immediately, even with an old token.
+    // Role and blocked status always come from the database, so role changes
+    // and blocking take effect immediately even when an old token is valid.
     const user = await User.findById(payload.sub)
       .select("name email role isBlocked")
       .lean();
@@ -92,12 +51,15 @@ export const verifyToken = async (req, res, next) => {
     if (req.user.isBlocked === true) {
       return res.status(403).json({
         success: false,
+        code: "USER_BLOCKED",
         message: "Your account has been blocked.",
       });
     }
 
     next();
   } catch (error) {
+    console.error("Token verification failed:", error);
+
     return res.status(401).json({
       success: false,
       message: "Invalid or expired token.",
@@ -111,6 +73,7 @@ export const authorizeRoles = (...roles) => {
     if (!req.user || !roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
+        code: "FORBIDDEN",
         message: "Forbidden. You do not have permission.",
       });
     }
