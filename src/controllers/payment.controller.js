@@ -74,6 +74,7 @@ export const createCheckoutSession = async (req, res) => {
 
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
+      customer_email: req.user.email || undefined,
       line_items: [
         {
           price_data: {
